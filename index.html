@@ -3392,6 +3392,7 @@ function renderInventory() {
     });
 
     // グループごとに描画
+    let rowsHtml = '';
     Object.entries(displayGrouped).forEach(([key, items]) => {
         // 期限でソート（古い順、期限なしは最後）
         items.sort((a, b) => {
@@ -3470,7 +3471,7 @@ function renderInventory() {
                           firstItem.freq === '普通' ? 'freq-normal' : 
                           firstItem.freq === '低' ? 'freq-low' : '';
 
-        tbody.innerHTML += `
+        rowsHtml += `
         <tr class="${hasMultipleLots ? 'expandable-row' : ''} ${freqClass}" ${hasMultipleLots ? `onclick="toggleLots('${key}')"` : ''}>
             <td><strong>${CLINICS[firstItem.clinicId]}</strong></td>
             <td><div style="display:flex; align-items:center;">${thumbnailHtml}${expandIcon}<strong>${firstItem.name}${firstItem.size ? ` (${firstItem.size})` : ''}</strong>${lotInfo}</div></td>
@@ -3522,7 +3523,7 @@ function renderInventory() {
                                      item.freq === '普通' ? 'freq-normal' : 
                                      item.freq === '低' ? 'freq-low' : '';
 
-                tbody.innerHTML += `
+                rowsHtml += `
                 <tr class="lot-row ${lotFreqClass}" data-parent="${key}">
                     <td></td>
                     <td>└ ${lotBadge} <small style="color:#6c757d;">${item.expiry ? formatDate(item.expiry) : '期限なし'}</small></td>
@@ -3548,6 +3549,7 @@ function renderInventory() {
             });
         }
     });
+    tbody.innerHTML = rowsHtml; // 表への反映は最後に1回だけ（行ごとの再描画が重さの原因だった）
 }
 
 function sortByColumn(col) {
