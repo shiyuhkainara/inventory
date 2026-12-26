@@ -2084,6 +2084,14 @@ async function syncFromGAS() {
         normalizeDates(transfers);
         normalizeDates(checkHistory);
 
+        // 登録日が空の発注は id から復元して補う（次回の保存でスプシにも書き込まれる）
+        orders.forEach(o => {
+            if (!o.createdDate) {
+                const cd = orderCreatedDate(o);
+                if (cd) { o.createdDate = cd; o.updatedAt = new Date().toISOString(); }
+            }
+        });
+
         // 文字列フィールドを全て安全に変換（数値・オブジェクト・null が来ても trim() できるよう）
         function normalizeStrings(arr, keys) {
             arr.forEach(item => {
@@ -2714,6 +2722,18 @@ function formatStockQuantity(item) {
     } else {
         return `${item.quantity}${item.unit||'個'}`;
     }
+}
+
+// ===========================
+// 発注の登録日（createdDate が無い過去データは id＝登録時刻 から復元）
+// ===========================
+function orderCreatedDate(o) {
+    if (o && o.createdDate) return o.createdDate;
+    const n = Number(o && o.id);
+    if (n >= 1e12 && n < 4e12) {
+        return new Date(n + 9 * 3600 * 1000).toISOString().slice(0, 10); // 日本時間
+    }
+    return null;
 }
 
 // ===========================
@@ -4308,8 +4328,8 @@ function renderOrders() {
         
         switch(sortCol) {
             case 'createdDate':
-                compareA = new Date(a.createdDate || a.orderDate || '1900-01-01');
-                compareB = new Date(b.createdDate || b.orderDate || '1900-01-01');
+                compareA = new Date(orderCreatedDate(a) || a.orderDate || '1900-01-01');
+                compareB = new Date(orderCreatedDate(b) || b.orderDate || '1900-01-01');
                 break;
             case 'clinic':
                 compareA = CLINICS[a.clinicId] || '';
@@ -4330,8 +4350,8 @@ function renderOrders() {
                 compareB = statusOrder[b.status] || 999;
                 break;
             default:
-                compareA = new Date(a.createdDate || a.orderDate || '1900-01-01');
-                compareB = new Date(b.createdDate || b.orderDate || '1900-01-01');
+                compareA = new Date(orderCreatedDate(a) || a.orderDate || '1900-01-01');
+                compareB = new Date(orderCreatedDate(b) || b.orderDate || '1900-01-01');
         }
         
         if (typeof compareA === 'string') {
@@ -4399,7 +4419,7 @@ function renderOrders() {
         
         tbody.innerHTML += `
         <tr>
-            <td>${o.createdDate || o.orderDate || '-'}</td>
+            <td>${orderCreatedDate(o) || o.orderDate || '-'}</td>
             <td>${CLINICS[o.clinicId]}</td>
             <td><strong>${o.material}</strong></td>
             <td>${o.supplier||'-'}</td>
