@@ -1018,6 +1018,16 @@
             </div>
         </div>
 
+        <!-- この端末の医院（登録画面の医院を自動で選ぶ） -->
+        <div class="card" style="padding:20px; margin-bottom:16px; border:2px solid #a5d6a7;" id="deviceClinicCard">
+            <h3 style="margin-bottom:12px; color:#2e7d32;">🏥 この端末の医院</h3>
+            <div style="display:flex; gap:10px; align-items:center; margin-bottom:10px;">
+                <select id="deviceClinicSelect" onchange="saveDeviceClinic()"
+                    style="padding:10px 14px; border:1.5px solid #a5d6a7; border-radius:10px; font-size:14px; min-width:200px;"></select>
+            </div>
+            <div id="deviceClinicStatus" style="font-size:12px; color:#666; line-height:1.8;"></div>
+        </div>
+
         <div class="report-section">
             <h3>🏷️ カテゴリー管理</h3>
             <div id="categoryList" style="margin:16px 0;"></div>
@@ -2028,9 +2038,11 @@ async function syncFromGAS() {
     showLoading('最新データを取得中...', 'Googleスプレッドシートから読み込んでいます');
 
     try {
+        const tStart = performance.now();
         const res = await fetch(url, { method: 'GET', cache: 'no-cache' });
         if (!res.ok) throw new Error(`HTTPエラー: ${res.status}`);
         const json = await res.json();
+        const tFetched = performance.now();
         if (json.status !== 'ok') throw new Error(json.message || '取得失敗');
 
         const d   = json.data;
@@ -2137,7 +2149,9 @@ async function syncFromGAS() {
         renderSettings();
         renderProductMaster();
 
-        showSyncStatus(`✅ 更新完了（在庫:${inventory.length}件 発注:${orders.length}件）`, 'success');
+        const sec = ms => (ms / 1000).toFixed(1) + '秒';
+        const gasPart = (json.serverMs != null) ? ` / うちGAS処理${sec(json.serverMs)}` : '';
+        showSyncStatus(`✅ 更新完了（在庫:${inventory.length}件 発注:${orders.length}件）［通信${sec(tFetched - tStart)}${gasPart} / 画面${sec(performance.now() - tFetched)}］`, 'success');
     } catch (err) {
         console.error('syncFromGAS error:', err);
         showSyncStatus('❌ 取得失敗：' + err.message, 'error');
@@ -2642,12 +2656,60 @@ function updateSupplierDropdowns() {
     });
 }
 
+// ===========================
+// この端末の医院（localStorageに保存。端末ごとに1回設定）
+// ===========================
+const DEVICE_CLINIC_KEY = 'dental_device_clinic';
+
+function getDeviceClinic() {
+    try {
+        const v = localStorage.getItem(DEVICE_CLINIC_KEY);
+        return (v && CLINICS[v]) ? v : '';
+    } catch (e) { return ''; }
+}
+
+// 登録系の画面（在庫追加・棚卸・発注・移動元・マスターから追加）の医院を、この端末の医院にする
+function applyDeviceClinic() {
+    const c = getDeviceClinic();
+    if (!c) return;
+    ['stockClinic','checkClinic','orderClinic','masterToClinic','transferFrom'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = c;
+    });
+}
+
+function renderDeviceClinicSetting() {
+    const el = document.getElementById('deviceClinicSelect');
+    if (!el) return;
+    el.innerHTML = '<option value="">（未設定）</option>' +
+        Object.entries(CLINICS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+    el.value = getDeviceClinic();
+    const st = document.getElementById('deviceClinicStatus');
+    if (st) {
+        st.textContent = el.value
+            ? `🟢 この端末は「${CLINICS[el.value]}」として使います。登録画面で医院が最初から選ばれます（変更もできます）。`
+            : '⚪ 未設定。設定すると、登録画面の医院を毎回選ばずに済みます（この端末だけの設定です）。';
+    }
+}
+
+function saveDeviceClinic() {
+    const v = document.getElementById('deviceClinicSelect').value;
+    try {
+        if (v) localStorage.setItem(DEVICE_CLINIC_KEY, v);
+        else localStorage.removeItem(DEVICE_CLINIC_KEY);
+    } catch (e) {}
+    renderDeviceClinicSetting();
+    applyDeviceClinic();
+    showSyncStatus(v ? `✅ この端末の医院を「${CLINICS[v]}」に設定しました` : '✅ この端末の医院の設定を解除しました', 'success');
+}
+
 function prepareSelectDropdowns() {
     const clinicOpts = Object.entries(CLINICS).map(([k,v]) => `<option value="${k}">${v}</option>`).join('');
     ['stockClinic','checkClinic','orderClinic','transferFrom','transferTo','masterToClinic'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.innerHTML = clinicOpts;
     });
+    applyDeviceClinic(); // 選択肢を作り直すたびに、この端末の医院を選んでおく
     updateSupplierDropdowns();
 }
 
@@ -4308,6 +4370,8 @@ function quickOrder(itemId) {
     
     // モーダル表示後に発注先を設定（DOMが更新された後に確実に設定）
     setTimeout(() => {
+        const clinicEl = document.getElementById('orderClinic');
+        if (clinicEl) clinicEl.value = item.clinicId; // その在庫の医院を選んでおく
         const supplierEl = document.getElementById('orderSupplier');
         if (supplierEl && supplier) {
             supplierEl.value = supplier;
@@ -4790,6 +4854,8 @@ function executeOrder(orderId) {
     
     // モーダル表示後に発注先を設定（DOMが更新された後に確実に設定）
     setTimeout(() => {
+        const clinicEl = document.getElementById('orderClinic');
+        if (clinicEl) clinicEl.value = order.clinicId; // その発注の医院を選んでおく
         const supplierEl = document.getElementById('orderSupplier');
         if (supplierEl && supplier) {
             supplierEl.value = supplier;
@@ -5369,6 +5435,7 @@ function exportMonthlyReport() {
 // 設定
 // ===========================
 function renderSettings() {
+    renderDeviceClinicSetting();
     const cats = getAllCategories();
     document.getElementById('categoryList').innerHTML = cats.map(c => `
         <span class="tag tag-category" style="margin:3px;">${c}
